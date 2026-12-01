@@ -18,7 +18,7 @@
  * - Delete buckets and objects
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import {
   makeApiRequestWithRetry,
   getAccountId,
@@ -191,12 +191,11 @@ async function uploadObject(
     }
 
     const accountId = await getAccountId();
-    const fileContent = readFileSync(localPath);
-    const fileSize = fileContent.length;
+    const fileSize = statSync(localPath).size;
 
     printInfo(`Uploading ${formatBytes(fileSize)} to ${bucketName}/${objectKey}...`);
 
-    await uploadObjectWithFetch(accountId, bucketName, objectKey, fileContent);
+    await uploadObjectWithFetch(accountId, bucketName, objectKey, Bun.file(localPath));
 
     printSuccess(`Object uploaded successfully!`);
     console.log(`\n📦 Bucket: ${bucketName}`);
@@ -221,7 +220,7 @@ async function uploadObjectWithFetch(
   accountId: string,
   bucketName: string,
   objectKey: string,
-  fileContent: Buffer
+  fileContent: Blob
 ): Promise<void> {
   const config = loadConfig();
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${encodePathSegment(bucketName)}/objects/${encodePathSegment(objectKey)}`;
@@ -277,7 +276,7 @@ async function downloadObject(
 
     await downloadObjectWithFetch(accountId, bucketName, objectKey, localPath);
 
-    const fileSize = readFileSync(localPath).length;
+    const fileSize = statSync(localPath).size;
 
     printSuccess(`Object downloaded successfully!`);
     console.log(`\n📦 Bucket: ${bucketName}`);
@@ -318,7 +317,7 @@ async function downloadObjectWithFetch(
     throw await apiErrorFromResponse(response, 'Object download failed');
   }
 
-  writeFileSync(localPath, new Uint8Array(await response.arrayBuffer()));
+  await Bun.write(localPath, response);
 }
 
 /**
