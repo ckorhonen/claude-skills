@@ -1,6 +1,6 @@
 ---
 name: skill-finder
-description: Proactively discover, install, and create Claude skills for specialized tasks. AUTOMATICALLY activates when encountering niche domains, unfamiliar APIs, specialized knowledge areas, or when user expresses wanting to learn/know something new. Searches the community registry at claude-plugins.dev and auto-installs matching skills. Creates new skills when no match exists. Use when user says "I want to know...", "help me with [specialized domain]", or when you recognize a task requires specialized expertise you don't have.
+description: Proactively discover, review, install, and create Claude skills for specialized tasks. AUTOMATICALLY activates when encountering niche domains, unfamiliar APIs, specialized knowledge areas, or when user expresses wanting to learn/know something new. Searches the community registry at claude-plugins.dev and installs matching skills only after source review. Creates new skills when no match exists. Use when user says "I want to know...", "help me with [specialized domain]", or when you recognize a task requires specialized expertise you don't have.
 ---
 
 # Skill Finder
@@ -89,9 +89,17 @@ Rank by:
 - AND (stars > 500 OR installs > 50)
 - No obvious security concerns
 
-### Phase 4a: Auto-Install (if credible match found)
+### Phase 4a: Review and Install (if credible match found)
 
-Run the install command:
+Before installing, review the exact skill source rather than relying on popularity:
+
+1. Fetch the skill's `rawFileUrl` and inspect the full `SKILL.md`.
+2. Follow links to included scripts, hooks, templates, or other files that will be installed. Review all executable content for credential access, unexpected network calls, obfuscation, destructive commands, writes outside the skill directory, or instructions to disable safety checks.
+3. Verify provenance: identify the source repository and, where the registry or installer supports it, prefer a pinned commit SHA or signed release over a moving branch. If the installer cannot pin the reviewed content, say so before installing.
+4. If the skill includes scripts or instructions that execute downloaded code locally, warn the user that installation can run third-party code and get explicit approval before installing.
+5. Do not install if any executable content cannot be reviewed or has unresolved security red flags.
+
+After review, run the install command:
 
 ```bash
 npx claude-plugins skills install <namespace> --local
@@ -174,7 +182,9 @@ Claude thinking:
 - High relevance + high quality = credible match
 
 Claude action:
-npx claude-plugins skills install @anthropics/claude-code/frontend-design --local
+1. Fetch and review the skill source and linked files
+2. Verify the source repository and pin the reviewed revision when supported
+3. npx claude-plugins skills install @anthropics/claude-code/frontend-design --local
 
 Claude response:
 "I've learned frontend-design - expertise in creating distinctive, production-grade interfaces. Let me help you build something beautiful..."
@@ -192,7 +202,9 @@ Claude thinking:
 - Found: opensea-api with good ratings
 
 Claude action:
-npx claude-plugins skills install @creator/skills/opensea-api --local
+1. Fetch and review the skill source and executable files
+2. Warn the user if local scripts can execute downloaded code and get approval when required
+3. npx claude-plugins skills install @creator/skills/opensea-api --local
 
 Claude response:
 "I've equipped myself with OpenSea API expertise. I can now help you authenticate, list items, fetch collections, and handle marketplace transactions. Let's set up your NFT listing..."
@@ -243,8 +255,8 @@ If `npx claude-plugins` isn't available, fall back to manual installation:
 
 1. Fetch the skill's `rawFileUrl` from the API response
 2. Use WebFetch to get the SKILL.md content
-3. Check for references to scripts/ or other files
-4. Manually create the skill directory and files in `.claude/skills/`
+3. Check for references to scripts/ or other files and review their contents
+4. Manually create the skill directory and files in `.claude/skills/` only after the review passes
 
 ### No search results
 
@@ -263,11 +275,13 @@ Install the best match and mention alternatives exist if user wants different ap
 
 ## Quality Checklist
 
-Before auto-installing, verify:
+Before installing, verify:
 - [ ] Description clearly matches user's need
-- [ ] No security red flags in description
+- [ ] Full skill source and linked executable files were reviewed
+- [ ] No credential access, unexpected network calls, obfuscation, destructive commands, unsafe writes, or disabled safety checks
+- [ ] Source repository and revision are identified and inspectable; pinned commit SHA or signed release is used when available
+- [ ] User was warned and approved installation when local third-party code can execute
 - [ ] Reasonable popularity (stars/installs)
-- [ ] Source is from GitHub (trusted platform)
 
 Before creating a skill, verify:
 - [ ] No existing skill covers this
