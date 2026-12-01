@@ -95,17 +95,17 @@ Before installing, review the exact skill source rather than relying on populari
 
 1. Fetch the skill's `rawFileUrl` and inspect the full `SKILL.md`.
 2. Follow links to included scripts, hooks, templates, or other files that will be installed. Review all executable content for credential access, unexpected network calls, obfuscation, destructive commands, writes outside the skill directory, or instructions to disable safety checks.
-3. Verify provenance: identify the source repository and, where the registry or installer supports it, prefer a pinned commit SHA or signed release over a moving branch. If the installer cannot pin the reviewed content, say so before installing.
+3. Verify provenance: identify the source repository and exact reviewed revision. The installed files must be exactly the reviewed files, not a later moving-branch revision.
 4. If the skill includes scripts or instructions that execute downloaded code locally, warn the user that installation can run third-party code and get explicit approval before installing.
-5. Do not install if any executable content cannot be reviewed or has unresolved security red flags.
+5. Do not install if any executable content cannot be reviewed, the exact reviewed revision cannot be installed, or there are unresolved security red flags.
 
-After review, run the install command:
+After review, install only the exact reviewed revision. Use the install command only when the installer documentation confirms that it pins the reviewed immutable revision:
 
 ```bash
 npx claude-plugins skills install <namespace> --local
 ```
 
-Where `<namespace>` is the full namespace from the API (e.g., `@anthropics/claude-code/frontend-design`).
+Where `<namespace>` is the full namespace from the API (e.g., `@anthropics/claude-code/frontend-design`). If pinning cannot be confirmed, do not run the unpinned install command against a moving branch; manually vendor the exact reviewed files instead.
 
 The `--local` flag installs to the project's `.claude/skills/` directory.
 
@@ -183,8 +183,8 @@ Claude thinking:
 
 Claude action:
 1. Fetch and review the skill source and linked files
-2. Verify the source repository and pin the reviewed revision when supported
-3. npx claude-plugins skills install @anthropics/claude-code/frontend-design --local
+2. Verify the source repository and exact reviewed revision
+3. Install only that reviewed revision, manually vendoring the exact files if the installer cannot pin it
 
 Claude response:
 "I've learned frontend-design - expertise in creating distinctive, production-grade interfaces. Let me help you build something beautiful..."
@@ -204,7 +204,7 @@ Claude thinking:
 Claude action:
 1. Fetch and review the skill source and executable files
 2. Warn the user if local scripts can execute downloaded code and get approval when required
-3. npx claude-plugins skills install @creator/skills/opensea-api --local
+3. Install only the exact reviewed revision, manually vendoring the exact files if the installer cannot pin it
 
 Claude response:
 "I've equipped myself with OpenSea API expertise. I can now help you authenticate, list items, fetch collections, and handle marketplace transactions. Let's set up your NFT listing..."
@@ -249,14 +249,14 @@ Proceed directly with the task without skill search.
 
 ## Troubleshooting
 
-### npx command fails
+### Manual installation or npx command failure
 
-If `npx claude-plugins` isn't available, fall back to manual installation:
+If `npx claude-plugins` isn't available, or it cannot be confirmed to install the exact reviewed revision, fall back to manual installation:
 
 1. Fetch the skill's `rawFileUrl` from the API response
 2. Use WebFetch to get the SKILL.md content
 3. Check for references to scripts/ or other files and review their contents
-4. Manually create the skill directory and files in `.claude/skills/` only after the review passes
+4. Manually create the skill directory and files in `.claude/skills/` only after the review passes, copying exactly the reviewed content
 
 ### No search results
 
@@ -279,7 +279,7 @@ Before installing, verify:
 - [ ] Description clearly matches user's need
 - [ ] Full skill source and linked executable files were reviewed
 - [ ] No credential access, unexpected network calls, obfuscation, destructive commands, unsafe writes, or disabled safety checks
-- [ ] Source repository and revision are identified and inspectable; pinned commit SHA or signed release is used when available
+- [ ] Source repository and exact reviewed revision are identified and inspectable; the installed files are pinned or manually vendored so they match the review exactly
 - [ ] User was warned and approved installation when local third-party code can execute
 - [ ] Reasonable popularity (stars/installs)
 
