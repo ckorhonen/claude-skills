@@ -19,9 +19,7 @@
  * - Get worker URLs
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, readFileSync } from 'fs';
 import {
   makeApiRequestWithRetry,
   getAccountId,
@@ -106,8 +104,7 @@ async function deployWorker(
       }
     }
 
-    // The Workers API needs multipart/form-data, so we use curl for upload.
-    const result = await deployWorkerWithCurl(accountId, name, scriptContent, metadata);
+    const result = await deployWorkerScript(accountId, name, scriptContent, metadata);
 
     if (result.success) {
       // Get worker URL
@@ -150,59 +147,33 @@ async function deployWorker(
 }
 
 /**
- * Deploy worker using curl (for multipart/form-data support)
+ * Deploy worker script with multipart form data. Using fetch keeps the bearer
+ * token out of the process arguments exposed to local process inspection.
  */
-async function deployWorkerWithCurl(
+async function deployWorkerScript(
   accountId: string,
   name: string,
   scriptContent: string,
   metadata: any
 ): Promise<{ success: boolean }> {
-  const { spawnSync } = await import('child_process');
-  const { loadConfig } = await import('./utils');
+  const formData = new FormData();
+  formData.append(
+    'script',
+    new Blob([scriptContent], { type: 'application/javascript' }),
+    `${name}.js`
+  );
+  formData.append(
+    'metadata',
+    new Blob([JSON.stringify(metadata)], { type: 'application/json' }),
+    `${name}-metadata.json`
+  );
 
-  const config = loadConfig();
-  const tempDir = mkdtempSync(join(tmpdir(), 'cf-worker-'));
-  const tmpScript = join(tempDir, `${name}.js`);
-  const tmpMetadata = join(tempDir, `${name}-metadata.json`);
+  await makeApiRequestWithRetry(
+    `/accounts/${accountId}/workers/scripts/${encodePathSegment(name)}`,
+    { method: 'PUT', body: formData }
+  );
 
-  try {
-    writeFileSync(tmpScript, scriptContent, { encoding: 'utf-8', mode: 0o600 });
-    writeFileSync(tmpMetadata, JSON.stringify(metadata), { encoding: 'utf-8', mode: 0o600 });
-
-    const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${encodePathSegment(name)}`;
-
-    const curlArgs = [
-      '-X', 'PUT',
-      url,
-      '-H', `Authorization: Bearer ${config.apiKey}`,
-      '-F', `script=@${tmpScript};type=application/javascript`,
-      '-F', `metadata=@${tmpMetadata};type=application/json`,
-    ];
-
-    const result = spawnSync('curl', curlArgs, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    });
-
-    if (result.error) {
-      throw new Error(`curl failed: ${result.error.message}`);
-    }
-
-    const response = JSON.parse(result.stdout);
-
-    if (!response.success) {
-      throw new CloudflareApiError(
-        'Worker deployment failed',
-        response.errors?.[0]?.code || 500,
-        response.errors || []
-      );
-    }
-
-    return { success: true };
-  } finally {
-    rmSync(tempDir, { force: true, recursive: true });
-  }
+  return { success: true };
 }
 
 /**
@@ -346,7 +317,7 @@ async function updateWorker(name: string, scriptPath: string): Promise<void> {
 
     // Use same deployment method as deploy
     const metadata = { body_part: 'script', bindings: [] };
-    await deployWorkerWithCurl(accountId, name, scriptContent, metadata);
+    await deployWorkerScript(accountId, name, scriptContent, metadata);
 
     printSuccess(`Worker "${name}" updated successfully`);
 

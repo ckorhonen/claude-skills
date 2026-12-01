@@ -31,6 +31,7 @@ import {
   printError,
   printInfo,
   CloudflareApiError,
+  loadConfig,
 } from './utils';
 
 interface R2Bucket {
@@ -44,6 +45,24 @@ interface R2Object {
   size: number;
   etag: string;
   uploaded: string;
+}
+
+async function apiErrorFromResponse(
+  response: Response,
+  fallback: string
+): Promise<CloudflareApiError> {
+  const text = await response.text();
+
+  try {
+    const data = JSON.parse(text) as { errors?: Array<{ code: number; message: string }> };
+    return new CloudflareApiError(fallback, response.status, data.errors || []);
+  } catch {
+    return new CloudflareApiError(
+      `${fallback}: ${text || response.statusText}`,
+      response.status,
+      []
+    );
+  }
 }
 
 /**
@@ -177,8 +196,7 @@ async function uploadObject(
 
     printInfo(`Uploading ${formatBytes(fileSize)} to ${bucketName}/${objectKey}...`);
 
-    // R2 uses S3-compatible API, we'll use curl for object upload
-    await uploadObjectWithCurl(accountId, bucketName, objectKey, localPath);
+    await uploadObjectWithFetch(accountId, bucketName, objectKey, fileContent);
 
     printSuccess(`Object uploaded successfully!`);
     console.log(`\n📦 Bucket: ${bucketName}`);
@@ -196,56 +214,50 @@ async function uploadObject(
 }
 
 /**
- * Upload object using curl (for binary data support)
+ * Upload object with fetch. Using an in-process header keeps the bearer token
+ * out of the process arguments exposed to local process inspection.
  */
-async function uploadObjectWithCurl(
+async function uploadObjectWithFetch(
   accountId: string,
   bucketName: string,
   objectKey: string,
-  localPath: string
+  fileContent: Buffer
 ): Promise<void> {
-  const { spawnSync } = await import('child_process');
-  const { loadConfig } = await import('./utils');
-
   const config = loadConfig();
-
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${encodePathSegment(bucketName)}/objects/${encodePathSegment(objectKey)}`;
 
-  const curlArgs = [
-    '-X', 'PUT',
-    url,
-    '-H', `Authorization: Bearer ${config.apiKey}`,
-    '-H', 'Content-Type: application/octet-stream',
-    '--data-binary', `@${localPath}`,
-  ];
-
-  const result = spawnSync('curl', curlArgs, {
-    encoding: 'utf-8',
-    stdio: 'pipe',
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      'Authorization': `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/octet-stream',
+    },
+    body: fileContent,
   });
 
-  if (result.error) {
-    throw new Error(`curl failed: ${result.error.message}`);
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response, 'Object upload failed');
   }
 
-  try {
-    const response = JSON.parse(result.stdout);
+  const text = await response.text();
+  if (!text.trim()) {
+    return;
+  }
 
-    if (!response.success) {
-      throw new CloudflareApiError(
-        'Object upload failed',
-        response.errors?.[0]?.code || 500,
-        response.errors || []
-      );
-    }
-  } catch (error) {
-    if (error instanceof CloudflareApiError) {
-      throw error;
-    }
-    // If response is not JSON, assume success (some R2 operations return non-JSON)
-    if (result.status !== 0) {
-      throw new Error(`Upload failed with status ${result.status}: ${result.stderr}`);
-    }
+  let data: {
+    success?: boolean;
+    errors?: Array<{ code: number; message: string }>;
+  };
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Some successful R2 object operations return a non-JSON body.
+    return;
+  }
+
+  if (data.success === false) {
+    throw new CloudflareApiError('Object upload failed', response.status, data.errors || []);
   }
 }
 
@@ -263,8 +275,7 @@ async function downloadObject(
 
     printInfo(`Downloading ${bucketName}/${objectKey}...`);
 
-    // Use curl for binary download
-    await downloadObjectWithCurl(accountId, bucketName, objectKey, localPath);
+    await downloadObjectWithFetch(accountId, bucketName, objectKey, localPath);
 
     const fileSize = readFileSync(localPath).length;
 
@@ -285,40 +296,29 @@ async function downloadObject(
 }
 
 /**
- * Download object using curl
+ * Download object with fetch. Using an in-process header keeps the bearer token
+ * out of the process arguments exposed to local process inspection.
  */
-async function downloadObjectWithCurl(
+async function downloadObjectWithFetch(
   accountId: string,
   bucketName: string,
   objectKey: string,
   localPath: string
 ): Promise<void> {
-  const { spawnSync } = await import('child_process');
-  const { loadConfig } = await import('./utils');
-
   const config = loadConfig();
-
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${encodePathSegment(bucketName)}/objects/${encodePathSegment(objectKey)}`;
 
-  const curlArgs = [
-    '-X', 'GET',
-    url,
-    '-H', `Authorization: Bearer ${config.apiKey}`,
-    '-o', localPath,
-  ];
-
-  const result = spawnSync('curl', curlArgs, {
-    encoding: 'utf-8',
-    stdio: 'pipe',
+  const response = await fetch(url, {
+    headers: {
+      'Authorization': `Bearer ${config.apiKey}`,
+    },
   });
 
-  if (result.error) {
-    throw new Error(`curl failed: ${result.error.message}`);
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response, 'Object download failed');
   }
 
-  if (result.status !== 0) {
-    throw new Error(`Download failed with status ${result.status}: ${result.stderr}`);
-  }
+  writeFileSync(localPath, new Uint8Array(await response.arrayBuffer()));
 }
 
 /**
