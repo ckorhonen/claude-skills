@@ -254,9 +254,9 @@ Proceed directly with the task without skill search.
 If `npx claude-plugins` isn't available, or it cannot be confirmed to install the exact reviewed revision, fall back to manual installation:
 
 1. Fetch the skill's `rawFileUrl` from the API response
-2. Use WebFetch to get the SKILL.md content
-3. Check for references to scripts/ or other files and review their contents
-4. Manually create the skill directory and files in `.claude/skills/` only after the review passes, copying exactly the reviewed content
+2. Download `SKILL.md` with `curl` or another byte-preserving method; do not rely on a browser- or WebFetch-rendered copy as installation input
+3. Download and review every referenced script or other file the same way
+4. Manually create the skill directory and files in `.claude/skills/` only after the review passes, copying exactly the reviewed downloaded bytes
 
 ### No search results
 
